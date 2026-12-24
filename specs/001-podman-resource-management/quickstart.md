@@ -25,10 +25,11 @@ uv sync --all-extras
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `PODMAN_SOCKET_PATH` | `${XDG_RUNTIME_DIR}/podman/podman.sock` | Local rootless Unix socket path (remote URIs and rootful paths are rejected) |
+| `PODMAN_SOCKET_PATH` | `${XDG_RUNTIME_DIR}/podman/podman.sock` | Local rootless Unix socket path; if unset, falls back to local `unix://` `CONTAINER_HOST` (remote URIs rejected with `REMOTE_HOST_UNSUPPORTED`), then `${XDG_RUNTIME_DIR}/podman/podman.sock`, then `/run/user/{uid}/podman/podman.sock` |
 | `PODMAN_API_VERSION` | `v5.0.0` | Libpod REST API version prefix |
 | `PODMAN_DEFAULT_TIMEOUT_SECONDS` | `15` | Timeout for standard read/lifecycle operations |
 | `PODMAN_EXEC_TIMEOUT_SECONDS` | `30` | Default timeout for `exec_container_command` |
+| `PODMAN_MAX_EXEC_TIMEOUT_SECONDS` | `120` | Hard upper cap for `exec_container_command` `timeout_seconds` (must be `>= PODMAN_EXEC_TIMEOUT_SECONDS`) |
 | `PODMAN_PULL_TIMEOUT_SECONDS` | `300` | Timeout for `pull_image` |
 | `PODMAN_BUILD_TIMEOUT_SECONDS` | `300` | Timeout for `build_image` |
 | `PODMAN_DEFAULT_PAGE_LIMIT` | `20` | Default `limit` for `list_*` tools |
@@ -105,7 +106,7 @@ Or validate interactively via an MCP client/inspector against the scenarios belo
 4. **Create & start container**: Call `create_container(name="mcp-smoke-app", image="podman-mcp-smoke:v1", env={"APP_MODE": "dev", "API_TOKEN": "super-secret-value"}, volumes=[{"volume_name": "mcp-smoke-vol", "target_path": "/data"}], network="mcp-smoke-net")` -> starts automatically in detached rootless mode (`started: true`).
 5. **Inspect with secret redaction**: Call `inspect_container(container="mcp-smoke-app")` -> `env.APP_MODE == "dev"`, `env.API_TOKEN == "[REDACTED]"`, `rootless == true`, and no raw host paths exposed.
 6. **Non-interactive exec & logs**:
-   - Call `exec_container_command(container="mcp-smoke-app", command=["sh", "-c", "echo ok && echo password=topsecret"])` -> returns `exit_code: 0` with redacted output (`password=[REDACTED]`).
+   - Call `exec_container_command(container="mcp-smoke-app", command=["printf", "ok\npassword=topsecret\n"])` -> returns `exit_code: 0` with redacted output (`password=[REDACTED]`).
    - Call `get_container_logs(container="mcp-smoke-app")` -> returns bounded redacted logs (default `tail=100`).
 7. **In-use deletion protection**:
    - Call `remove_container(container="mcp-smoke-app", confirm=true)` while running -> returns `INVALID_STATE`.
@@ -121,7 +122,9 @@ Or validate interactively via an MCP client/inspector against the scenarios belo
 1. **No auto-pull on container create**: `create_container(name="missing-img-test", image="nonexistent-local-image:999")` -> `ok: false`, `error.code: "IMAGE_NOT_LOCAL"`.
 2. **Missing confirmation**: `remove_volume(name="mcp-smoke-vol")` or `stop_container(container="mcp-smoke-app", confirm=false)` -> `ok: false`, `error.code: "CONFIRMATION_REQUIRED"`.
 3. **Wildcard & injection rejection**: `remove_volume(name="data*", confirm=true)`, `inspect_container(container="../etc")`, `inspect_container(container="app;whoami")` -> `ok: false`, `error.code: "VALIDATION_ERROR"`.
-4. **Remote host rejection**: Starting with `PODMAN_SOCKET_PATH="ssh://user@remote/run/podman.sock"` or passing `container="tcp://10.0.0.5:2375"` -> `ok: false`, `error.code: "REMOTE_HOST_UNSUPPORTED"`.
+4. **Remote host rejection**:
+   - Passing a remote host URI in any tool parameter (e.g., `inspect_container(container="tcp://10.0.0.5:2375")`) -> `ok: false`, `error.code: "REMOTE_HOST_UNSUPPORTED"`.
+   - Starting `podman-mcp` with `PODMAN_SOCKET_PATH="ssh://user@remote/run/podman.sock"` -> fails fast at startup with non-zero exit status and a structured `REMOTE_HOST_UNSUPPORTED` JSON log on `stderr` (zero bytes on `stdout`).
 5. **Invalid log line count**: `get_container_logs(container="mcp-smoke-app", tail=0)` or `tail=99999` -> `ok: false`, `error.code: "VALIDATION_ERROR"` stating allowed range `1..1000`.
 6. **Unavailable Podman service**: Pointing `PODMAN_SOCKET_PATH` to a non-existent local socket `/run/user/$(id -u)/podman/missing.sock` -> every tool returns `ok: false`, `error.code: "PODMAN_UNAVAILABLE"` with zero stack traces or host paths leaked.
-7. **Non-blocking concurrency**: Invoking `list_containers` while `pull_image` is in flight completes in `< 2s` without waiting for the pull to finish (SC-005).
+7. **Latency & non-blocking concurrency**: Standard read and lifecycle calls (`list_*`, `inspect_*`, `start`, `stop`, `restart`, `remove_*`) complete in `< 2s` under normal local runtime conditions, and invoking `list_containers` while `pull_image` is in flight completes in `< 2s` without waiting for the pull to finish (SC-005).

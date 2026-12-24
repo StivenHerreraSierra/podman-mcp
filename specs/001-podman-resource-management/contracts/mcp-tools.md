@@ -28,8 +28,8 @@ All tool inputs and outputs are strictly typed Pydantic v2 schemas in English (F
 |---|---|---|---|
 | `container_port` | `integer` | Yes | `1..65535` |
 | `host_port` | `integer` | Yes | `1..65535` |
-| `protocol` | `"tcp" \| "udp"` | No | Default `"tcp"` |
-| `host_ip` | `string` | No | Default `"127.0.0.1"` (valid IPv4/IPv6 literal) |
+| `protocol` | `string` | No | Default `"tcp"`; validated in domain against `{"tcp", "udp"}` so invalid values return `ToolError(code="VALIDATION_ERROR")` |
+| `host_ip` | `string` | No | Default `"127.0.0.1"` (valid IPv4/IPv6 literal parsed via `ipaddress.ip_address`) |
 
 ### `VolumeMountInput`
 | Field | Type | Required | Constraints / Default |
@@ -79,7 +79,7 @@ All tool inputs and outputs are strictly typed Pydantic v2 schemas in English (F
 - **Timeout Category**: `default`
 - **Inputs**:
   - `container`: `string` (required, exact `ContainerIdOrName`)
-- **Output `data`**: `ContainerDetails` (all `env` and `labels` redacted; no raw host paths).
+- **Output `data`**: `ContainerDetails` (all `env`, `labels`, and `command` redacted; no raw host paths).
 - **Specific Errors**: `RESOURCE_NOT_FOUND`, `VALIDATION_ERROR`.
 
 ### 1.4 `start_container`
@@ -92,22 +92,22 @@ All tool inputs and outputs are strictly typed Pydantic v2 schemas in English (F
 
 ### 1.5 `stop_container` *(Destructive — Confirmation Required)*
 - **Description**: Stop a running local container by exact name or ID. Requires explicit `confirm=true`.
-- **Timeout Category**: `default`
+- **Timeout Category**: `default` (per-request HTTP timeout automatically extended to `max(default_timeout, timeout_seconds + 5s)` when `timeout_seconds` is set)
 - **Inputs**:
   - `container`: `string` (required, exact `ContainerIdOrName`)
   - `confirm`: `boolean = false` (**MUST be `true`** per FR-006; omitted or `false` returns `CONFIRMATION_REQUIRED`)
   - `timeout_seconds`: `integer | null = null` (optional graceful stop wait before kill, `1..60`, default `10`)
 - **Output `data`**: `{ "id": str, "name": str, "state": "stopped" }`
-- **Specific Errors**: `CONFIRMATION_REQUIRED`, `RESOURCE_NOT_FOUND`, `INVALID_STATE` (not running).
+- **Specific Errors**: `CONFIRMATION_REQUIRED`, `VALIDATION_ERROR`, `RESOURCE_NOT_FOUND`, `INVALID_STATE` (not running).
 
 ### 1.6 `restart_container`
 - **Description**: Restart a local container by exact name or ID.
-- **Timeout Category**: `default`
+- **Timeout Category**: `default` (per-request HTTP timeout automatically extended to `max(default_timeout, timeout_seconds + 5s)` when `timeout_seconds` is set)
 - **Inputs**:
   - `container`: `string` (required, exact `ContainerIdOrName`)
   - `timeout_seconds`: `integer | null = null` (optional graceful stop wait, `1..60`, default `10`)
 - **Output `data`**: `{ "id": str, "name": str, "state": "running" }`
-- **Specific Errors**: `RESOURCE_NOT_FOUND`.
+- **Specific Errors**: `VALIDATION_ERROR`, `RESOURCE_NOT_FOUND`.
 
 ### 1.7 `remove_container` *(Destructive — Confirmation Required)*
 - **Description**: Remove a stopped or created local container by exact name or ID. Never forces deletion of a running container. Requires explicit `confirm=true`.
@@ -116,7 +116,7 @@ All tool inputs and outputs are strictly typed Pydantic v2 schemas in English (F
   - `container`: `string` (required, exact `ContainerIdOrName`)
   - `confirm`: `boolean = false` (**MUST be `true`** per FR-006)
 - **Output `data`**: `{ "id": str, "name": str, "removed": true }`
-- **Specific Errors**: `CONFIRMATION_REQUIRED`, `RESOURCE_NOT_FOUND`, `INVALID_STATE` (container is still running).
+- **Specific Errors**: `CONFIRMATION_REQUIRED`, `RESOURCE_NOT_FOUND`, `INVALID_STATE` (container is currently active: running, paused, or restarting).
 
 ### 1.8 `get_container_logs`
 - **Description**: Retrieve recent redacted logs from a local container by exact name or ID, bounded by line count and byte cap.
@@ -138,13 +138,13 @@ All tool inputs and outputs are strictly typed Pydantic v2 schemas in English (F
 
 ### 1.9 `exec_container_command`
 - **Description**: Execute a non-interactive command inside a running local container using an explicit executable and argument list (no shell interpolation), returning exit status and bounded, redacted output.
-- **Timeout Category**: `exec` (default `30s`, capped at configured max exec timeout)
+- **Timeout Category**: `exec` (default `30s`; overridden per call when `timeout_seconds` is provided, up to `max_exec_timeout_seconds`)
 - **Inputs**:
   - `container`: `string` (required, exact `ContainerIdOrName`)
   - `command`: `list[string]` (required, non-empty explicit argv array `1..128` elements)
   - `env`: `dict[str, str] = {}` (validated env keys)
   - `workdir`: `string | null = null` (validated absolute `ContainerPath`)
-  - `timeout_seconds`: `integer | null = null` (`1..max_exec_timeout_seconds`)
+  - `timeout_seconds`: `integer | null = null` (`1..max_exec_timeout_seconds`, configured via `PODMAN_MAX_EXEC_TIMEOUT_SECONDS`, default `120`)
 - **Output `data`**:
   - `container`: `string`
   - `command`: `list[string]`
@@ -173,7 +173,7 @@ All tool inputs and outputs are strictly typed Pydantic v2 schemas in English (F
 - **Timeout Category**: `default`
 - **Inputs**:
   - `image`: `string` (required, exact `ImageIdOrReference`)
-- **Output `data`**: `ImageDetails` (redacted `env` and `labels`).
+- **Output `data`**: `ImageDetails` (redacted `env`, `labels`, `entrypoint`, and `cmd`).
 - **Specific Errors**: `RESOURCE_NOT_FOUND`, `VALIDATION_ERROR`.
 
 ### 2.3 `pull_image` *(Long-Running — Emits MCP Progress)*

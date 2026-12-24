@@ -8,6 +8,8 @@
 
 Every MCP tool exposed by the Podman MCP Server returns a strongly-typed JSON object adhering to one of two discriminated Pydantic v2 models keyed by the boolean `ok` field. Unhandled exceptions NEVER escape across the MCP tool boundary (FR-003, SC-002).
 
+To guarantee that invalid argument ranges and allowlist violations always return the `ToolError` envelope rather than raw pre-handler `FastMCP`/Pydantic rejections, MCP tool input schemas expose clean typed JSON Schema shapes (`str`, `int`, `bool`, `list[str]`, `PortMappingInput`, `VolumeMountInput`) while deferring range, allowlist, and semantic validation into the `error_handler`-wrapped tool body (which also converts any `pydantic.ValidationError` into a sanitized `ToolError(code="VALIDATION_ERROR")`).
+
 ### 1.1 Success Envelope (`ToolSuccess[T]`)
 
 ```json
@@ -59,7 +61,7 @@ Every MCP tool exposed by the Podman MCP Server returns a strongly-typed JSON ob
 | `RESOURCE_CONFLICT` | `false` | Target container, volume, network name, or `build_image` tag already exists locally. Hint suggests choosing a unique name/tag or removing the existing resource first. |
 | `RESOURCE_IN_USE` | `false` | Attempting to remove an image, volume, or network still referenced by an existing container. Hint instructs stopping and removing dependent containers first. |
 | `INVALID_STATE` | `false` | Invalid lifecycle transition (starting a running container, stopping an already stopped container, removing a running container, or executing a command inside a non-running container). Hint states required state transition. |
-| `BUILD_FAILED` | `false` | Inline Dockerfile build failed in Podman. Message includes redacted, host-path-sanitized build failure detail. |
+| `BUILD_FAILED` | `false` | Inline Dockerfile build failed in Podman. Message includes redacted, host-path-sanitized build failure detail capped at 4 KiB (tail) to protect context windows. |
 | `PODMAN_UNAVAILABLE` | `true` | Local rootless Podman socket is not running, missing, or unreachable. Hint suggests verifying `systemctl --user status podman.socket` / starting the rootless Podman service. |
 | `OPERATION_TIMEOUT` | `true` | Podman operation exceeded its configured timeout. Hint suggests retrying or increasing the operation timeout configuration. |
 | `OPERATION_CANCELLED` | `false` | Operation was cancelled by the MCP client prior to completion. |

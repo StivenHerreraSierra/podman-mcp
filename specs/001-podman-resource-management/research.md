@@ -107,7 +107,7 @@ Verified endpoint mapping against Podman 5.x Libpod REST API:
 ## 8. Externalized Configuration & Stdout Transport Hygiene
 
 - **Decision**:
-  - Configuration loaded via a frozen dataclass in `application/config.py` reading environment variables (`PODMAN_SOCKET_PATH`, `PODMAN_API_VERSION`, `PODMAN_DEFAULT_TIMEOUT_SECONDS`, `PODMAN_EXEC_TIMEOUT_SECONDS`, `PODMAN_PULL_TIMEOUT_SECONDS`, `PODMAN_BUILD_TIMEOUT_SECONDS`, `PODMAN_DEFAULT_PAGE_LIMIT`, `PODMAN_MAX_PAGE_LIMIT`, `PODMAN_DEFAULT_LOG_LINES`, `PODMAN_MAX_LOG_LINES`, `PODMAN_MAX_LOG_BYTES`, `PODMAN_MAX_EXEC_OUTPUT_BYTES`, `PODMAN_MAX_DOCKERFILE_BYTES`, `PODMAN_MCP_LOG_LEVEL`) with conservative defaults and upper-bound validation.
+  - Configuration loaded via a frozen dataclass in `application/config.py` reading environment variables (`PODMAN_SOCKET_PATH`, `PODMAN_API_VERSION`, `PODMAN_DEFAULT_TIMEOUT_SECONDS`, `PODMAN_EXEC_TIMEOUT_SECONDS`, `PODMAN_MAX_EXEC_TIMEOUT_SECONDS`, `PODMAN_PULL_TIMEOUT_SECONDS`, `PODMAN_BUILD_TIMEOUT_SECONDS`, `PODMAN_DEFAULT_PAGE_LIMIT`, `PODMAN_MAX_PAGE_LIMIT`, `PODMAN_DEFAULT_LOG_LINES`, `PODMAN_MAX_LOG_LINES`, `PODMAN_MAX_LOG_BYTES`, `PODMAN_MAX_EXEC_OUTPUT_BYTES`, `PODMAN_MAX_DOCKERFILE_BYTES`, `PODMAN_MCP_LOG_LEVEL`) with conservative defaults and upper-bound validation.
   - Logging configured in `application/logging.py` using Python stdlib `logging` with a structured JSON formatter writing strictly to `sys.stderr`. Root logger handlers writing to `sys.stdout` are explicitly prevented.
 - **Rationale**: Preserves MCP `stdio` JSON-RPC framing (Constitution Principle VII) while keeping zero third-party config/logging dependencies (Principle VIII).
 
@@ -117,6 +117,6 @@ Verified endpoint mapping against Podman 5.x Libpod REST API:
   - `pytest` + `pytest-asyncio` (`asyncio_mode = "auto"`) for async unit, contract, architecture, and opt-in integration tests.
   - `mypy --strict` for static type checking across `src/` and `tests/`.
   - `ruff check` + `ruff format --check` for linting and formatting.
-  - In-memory fake port implementations (`FakeContainerPort`, `FakeImagePort`, `FakeVolumePort`, `FakeNetworkPort`, `FakeRuntimeHealthPort`) for 100% isolated unit testing of every use case and MCP tool handler (Constitution Principle V).
+  - In-memory fake port implementations (`FakeContainerPort`, `FakeImagePort`, `FakeVolumePort`, `FakeNetworkPort`) for 100% isolated unit testing of every use case and MCP tool handler (Constitution Principle V).
   - AST-based architectural boundary tests in `tests/architecture/test_hexagonal_boundaries.py` verifying zero outward/forbidden imports in `domain` and `infrastructure` (Constitution Quality Gate 4).
 - **Rationale**: All four Constitution Quality Gates run deterministically in CI and locally without requiring a running Podman daemon.

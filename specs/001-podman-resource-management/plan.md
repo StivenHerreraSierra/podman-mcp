@@ -44,7 +44,7 @@ The server is designed strictly with **Hexagonal Architecture (Ports & Adapters)
 | Principle | Pre-Design Status | Post-Design Verification & Architectural Mechanism |
 |---|---|---|
 | **I. Rootless Security & Safe Execution** | PASS | Verified. Multi-layer rootless enforcement (UID > 0, reject remote/rootful URIs, socket owner UID check, runtime `/libpod/info` `rootless=True` assertion). All Podman interactions go via UDS HTTP (`httpx` + `asyncio.open_unix_connection`); zero CLI/shell calls. Destructive tools (`stop_container`, `remove_*`) require exact identifier + `confirm=True`. `SecretRedactor` in `domain/services/redactor.py` redacts credentials across inspections, logs, exec output, and build errors. |
-| **II. Strict Input Validation & Typed Contracts** | PASS | Verified. Pure-domain value objects (`domain/value_objects/`) validate all inputs against OCI/Podman allowlists and reject wildcards (`*`, `?`), `""`, `.`, `..`, control chars, shell metacharacters, and remote URIs before touching ports. Infrastructure exposes Pydantic v2 `ToolSuccess[T]` / `ToolError` models with 14 canonical error codes and sanitized English messages (zero stack traces or host paths). |
+| **II. Strict Input Validation & Typed Contracts** | PASS | Verified. Pure-domain value objects (`domain/value_objects/`) validate all identifier, path, and key inputs against OCI/Podman allowlists (rejecting wildcards `*`/`?`, `""`, `.`, `..`, control chars, shell metacharacters, and remote URIs) and enforce NUL-byte, size, and structural guards on non-shell payload inputs (`CommandArgs`, `EnvVarValue`, `InlineDockerfile`) before touching ports. Infrastructure exposes Pydantic v2 `ToolSuccess[T]` / `ToolError` models with 14 canonical error codes and sanitized English messages (zero stack traces or host paths); tool signatures declare clean JSON Schema types and defer range/allowlist checks into `error_handler`-wrapped handlers so invalid values always return `ToolError(code="VALIDATION_ERROR")`. |
 | **III. Hexagonal Architecture & Clean Code** | PASS | Verified. Strict 3-layer layout (`domain` -> zero external/inward-only deps; `infrastructure` -> depends only on `domain`; `application` -> composition root depending on `domain` and `infrastructure`). Enforced automatically by AST import-boundary test `tests/architecture/test_hexagonal_boundaries.py`. |
 | **IV. Non-Blocking Async Execution & Timeouts** | PASS | Verified. Full `asyncio` stack (`FastMCP`, async use cases, async `Protocol` ports, `httpx.AsyncClient`, `asyncio.open_unix_connection`). No global locks; concurrent invocations execute independently. Per-category timeouts (`default`, `exec`, `pull`, `build`), cooperative `asyncio.CancelledError` propagation, and `ProgressReporter` port wired to MCP `Context.report_progress` for `pull_image` and `build_image`. |
 | **V. Test-Driven Development** | PASS | Verified. Plan mandates strict Red-Green-Refactor in task breakdown with isolated in-memory fake ports (`tests/fakes/`) covering happy path, domain/validation errors, and infrastructure/timeout/unavailable errors for every use case and MCP tool, plus separate `@pytest.mark.integration` suite. |
@@ -96,20 +96,19 @@ src/
     │   │   ├── image.py                     # ImageSummary, ImageDetails, PullImageResult, BuildImageResult
     │   │   ├── volume.py                    # VolumeSummary, VolumeDetails
     │   │   ├── network.py                   # NetworkSubnet, NetworkSummary, NetworkDetails
-    │   │   └── pagination.py                # PaginationRequest, Page[T]
+    │   │   └── pagination.py                # PaginationRequest, Page[T] (bounds injected from application layer; zero config imports in domain)
     │   ├── value_objects/
     │   │   ├── __init__.py
     │   │   ├── guards.py                    # Shared pre-validation (remote URI, wildcard, traversal, shell chars)
     │   │   ├── identifiers.py               # ContainerName, ContainerIdOrName, VolumeName, NetworkName, NetworkIdOrName
     │   │   ├── images.py                    # ImageReference, ImageIdOrReference, ImageBuildTag, InlineDockerfile
-    │   │   └── container_config.py          # ContainerPath, EnvVarMap, CommandArgs, PortMapping, VolumeMount, LabelMap
+    │   │   └── container_config.py          # ContainerPath, EnvVarKey, EnvVarValue, CommandArgs, PortMapping, VolumeMount, LabelMap
     │   ├── services/
     │   │   ├── __init__.py
     │   │   ├── redactor.py                  # SecretRedactor + host path sanitizer
     │   │   └── pagination.py                # Deterministic bounded pagination service
     │   ├── ports/
     │   │   ├── __init__.py
-    │   │   ├── runtime_port.py              # RuntimeHealthPort (rootless availability check)
     │   │   ├── container_port.py            # ContainerPort async Protocol
     │   │   ├── image_port.py                # ImagePort async Protocol
     │   │   ├── volume_port.py               # VolumePort async Protocol
@@ -154,7 +153,6 @@ src/
     │   │   ├── mappers.py                   # Libpod v5 JSON <-> domain entity mappers
     │   │   └── adapters/
     │   │       ├── __init__.py
-    │   │       ├── runtime_adapter.py
     │   │       ├── container_adapter.py
     │   │       ├── image_adapter.py
     │   │       ├── volume_adapter.py
@@ -188,7 +186,6 @@ tests/
 ├── conftest.py                              # Shared async fixtures & fake port builders
 ├── fakes/
 │   ├── __init__.py
-│   ├── runtime_fake.py
 │   ├── container_fake.py
 │   ├── image_fake.py
 │   ├── volume_fake.py
@@ -208,9 +205,12 @@ tests/
 │   │   ├── test_podman_mappers.py
 │   │   ├── test_podman_adapters.py
 │   │   ├── test_mcp_error_handler.py
+│   │   ├── test_mcp_progress.py
+│   │   ├── test_concurrency_and_cancellation.py
 │   │   └── test_mcp_tools.py                # Happy path, validation error, & infra error for all 22 tools
 │   └── application/
 │       ├── test_config.py                   # Remote/rootful URI rejection, env bounds
+│       ├── test_container.py                # DI wiring, FastMCP registration, startup fail-fast
 │       └── test_logging.py                  # Verifies stderr-only structured logging (zero stdout)
 ├── contract/
 │   └── test_mcp_contracts.py                # Verifies schemas, English descriptions, confirm guardrails

@@ -1,3 +1,12 @@
+<!--
+Sync Impact Report
+- Version change: 1.0.0 → 1.0.1 (PATCH: clarify Principle II input validation rules to distinguish identifier/path/key parameters from non-shell-interpolated structured payload parameters without weakening security)
+- Modified principles: II. Strict Input Validation & Typed Contracts (NON-NEGOTIABLE) — updated second bullet
+- Added sections: None
+- Removed sections: None
+- Follow-up TODOs: None
+-->
+
 # Podman MCP Server Constitution
 
 ## Core Principles
@@ -10,7 +19,7 @@
 
 ### II. Strict Input Validation & Typed Contracts (NON-NEGOTIABLE)
 - All tool inputs, outputs, and error responses MUST be defined using strongly typed data models/schemas.
-- Every input parameter MUST be validated against type-specific allowlists appropriate for OCI/Podman identifiers (e.g., valid container names/IDs, image references, and label formats). Inputs containing path traversal sequences (`..`), control characters, or shell metacharacters MUST be rejected.
+- Every input parameter MUST be validated against type-specific rules: OCI/Podman identifiers, container paths, and env/label keys MUST match strict allowlists and reject wildcards, path traversal sequences (`..`), control characters, and shell metacharacters; structured payload parameters (explicit argv command arrays, environment variable values, and inline Dockerfile content) MUST never be shell-interpolated on the host and MUST reject NUL bytes and oversized or structurally invalid payloads.
 - Silent failures are prohibited. Every failure crossing the MCP boundary MUST return a structured, actionable error model without exposing raw stack traces, internal file paths, or sensitive host details.
 
 ### III. Hexagonal Architecture & Clean Code
@@ -69,4 +78,4 @@ Before marking any task or feature as complete, the following automated checks M
   - `MINOR`: Adding a new principle or tightening an existing rule.
   - `PATCH`: Clarifications or wording improvements with no semantic change.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-20 | **Last Amended**: 2026-12-20
+**Version**: 1.0.1 | **Ratified**: 2026-12-20 | **Last Amended**: 2026-12-24
